@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>AEGIS-ULTRA | V3.0 Final Build</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --neon-blue: #00f2ff;
+            --neon-red: #ff3c3c;
+            --neon-green: #39ff14;
+            --glass: rgba(6, 15, 25, 0.9);
+        }
+
+        body { margin: 0; background: #010409; color: #292727; font-family: 'Orbitron', sans-serif; overflow: hidden; }
+
+        /* HUD Header */
+        #header {
+            position: absolute; top: 15px; left: 15px; right: 345px; height: 75px;
+            background: var(--glass); backdrop-filter: blur(20px);
+            border: 1px solid rgba(0, 242, 255, 0.2); border-radius: 4px;
+            display: flex; align-items: center; justify-content: space-around; z-index: 100;
+        }
+        .stat-box { text-align: center; }
+        .stat-box label { font-size: 9px; color: var(--neon-blue); letter-spacing: 2px; display: block; opacity: 0.7; }
+        .stat-box span { font-size: 22px; font-weight: bold; text-shadow: 0 0 10px var(--neon-blue); }
+
+        /* Sidebar Stack */
+        #sidebar {
+            position: absolute; right: 15px; top: 15px; bottom: 15px; width: 310px;
+            background: var(--glass); backdrop-filter: blur(20px);
+            border: 1px solid rgba(0, 242, 255, 0.2); border-radius: 4px;
+            padding: 15px; display: flex; flex-direction: column; gap: 10px; z-index: 100;
+        }
+        .module {
+            background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05);
+            padding: 12px; border-radius: 2px; position: relative; transition: 0.3s;
+        }
+        .module.active { border-color: var(--neon-blue); background: rgba(0, 242, 255, 0.15); box-shadow: 0 0 15px rgba(0, 242, 255, 0.1); }
+        .module h4 { margin: 0; font-size: 10px; color: var(--neon-blue); }
+        
+        .ammo-bar { height: 4px; background: #222; margin-top: 8px; border-radius: 2px; overflow: hidden; }
+        #ammo-fill { height: 100%; background: var(--neon-green); width: 100%; transition: width 0.3s; }
+
+        /* Terminal Log */
+        #terminal {
+            position: absolute; bottom: 30px; left: 15px; width: 400px; height: 120px;
+            background: rgba(0, 5, 10, 0.8); border: 1px solid rgba(0, 242, 255, 0.1);
+            font-family: monospace; font-size: 10px; padding: 12px; color: var(--neon-blue);
+            overflow: hidden; pointer-events: none; z-index: 100; line-height: 1.4;
+        }
+
+        #stage { width: 100vw; height: 100vh; position: relative; }
+        canvas { position: absolute; top: 0; left: 0; }
+
+        .threat-tag {
+            position: absolute; font-family: monospace; font-size: 10px; color: var(--neon-red);
+            border-left: 2px solid var(--neon-red); padding-left: 6px; pointer-events: none;
+            background: rgba(0,0,0,0.7); z-index: 50; line-height: 1.2;
+        }
+
+        .data-pulse {
+            position: absolute; padding: 4px 10px; background: var(--neon-blue); color: #000;
+            font-size: 9px; font-weight: bold; border-radius: 2px; z-index: 200;
+            box-shadow: 0 0 10px var(--neon-blue); text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+
+<div id="header">
+    <div class="stat-box"><label>ACTIVE THREATS</label><span id="s-active">0</span></div>
+    <div class="stat-box"><label>INTERCEPTED</label><span id="s-kills" style="color:var(--neon-green)">0</span></div>
+    <div class="stat-box"><label>SYSTEM LOAD</label><span id="s-load">1.2%</span></div>
+    <div class="stat-box"><label>AI ACCURACY</label><span>100%</span></div>
+</div>
+
+<div id="sidebar">
+    <div style="font-size: 12px; color: var(--neon-blue); margin-bottom: 5px; letter-spacing: 1px;">STRATEGIC COMMAND</div>
+    <div class="module" id="m-detector"><h4>THREAT DETECTOR</h4></div>
+    <div class="module" id="m-messaging"><h4>NEURAL LINK</h4></div>
+    <div class="module" id="m-command"><h4>CENTRAL AI CORE</h4></div>
+    <div class="module" id="m-tools"><h4>KINETIC WEAPONRY</h4></div>
+    <div class="module" id="m-refill">
+        <h4>REFILL ENGINE</h4>
+        <div class="ammo-bar"><div id="ammo-fill"></div></div>
+    </div>
+    <div class="module" id="m-analytics"><h4>PREDICTIVE MODEL</h4></div>
+</div>
+
+<div id="terminal"></div>
+
+<div id="stage">
+    <canvas id="bgCanvas"></canvas>
+    <canvas id="mainCanvas"></canvas>
+</div>
+
+<script>
+    const bCanvas = document.getElementById('bgCanvas'), mCanvas = document.getElementById('mainCanvas');
+    const bCtx = bCanvas.getContext('2d'), mCtx = mCanvas.getContext('2d');
+    const term = document.getElementById('terminal');
+    let width, height, cx, cy;
+    let threats = [], defenses = [], particles = [], radarAngle = 0, kills = 0, ammo = 100;
+
+    const modMap = { det: 'm-detector', msg: 'm-messaging', cmd: 'm-command', tools: 'm-tools' };
+
+    function init() {
+        width = window.innerWidth; height = window.innerHeight;
+        bCanvas.width = mCanvas.width = width; bCanvas.height = mCanvas.height = height;
+        cx = (width - 320) / 2; cy = height / 2;
+        drawStaticUI();
+    }
+
+    function addLog(msg) {
+        const line = document.createElement('div');
+        line.innerText = `> ${msg}`;
+        term.appendChild(line);
+        if (term.childNodes.length > 7) term.removeChild(term.firstChild);
+    }
+
+    function drawStaticUI() {
+        bCtx.clearRect(0,0,width,height);
+        bCtx.strokeStyle = 'rgba(0, 242, 255, 0.05)';
+        for(let i=0; i<width; i+=100) { bCtx.beginPath(); bCtx.moveTo(i,0); bCtx.lineTo(i,height); bCtx.stroke(); }
+        for(let i=0; i<height; i+=100) { bCtx.beginPath(); bCtx.moveTo(0,i); bCtx.lineTo(width,i); bCtx.stroke(); }
+    }
+
+    class Threat {
+        constructor() {
+            this.id = "TX-" + Math.floor(Math.random()*9000 + 1000);
+            this.x = Math.random() * (width - 450) + 50;
+            this.y = height + 50;
+            this.speed = 1.0 + Math.random() * 1.5;
+            this.type = ['HYPERSONIC', 'MIRV', 'UAV'][Math.floor(Math.random()*3)];
+            this.stage = 0;
+            this.dom = document.createElement('div');
+            this.dom.className = 'threat-tag';
+            document.body.appendChild(this.dom);
+            addLog(`SIGNAL DETECTED: ${this.id}`);
+        }
+
+        update() {
+            this.y -= this.speed;
+            this.dom.style.left = `${this.x + 20}px`;
+            this.dom.style.top = `${this.y}px`;
+            this.dom.innerHTML = `LOCKED: ${this.id}<br>TYPE: ${this.type}<br>TTI: ${((this.y-cy)/60).toFixed(1)}S`;
+
+            if(this.y < height * 0.75 && this.stage === 0) this.engage();
+            return this.y > -100; // Cleanup check
+        }
+
+        async engage() {
+            this.stage = 1;
+            await this.flow('det', 'msg', 'SIG_LOCK');
+            await this.flow('msg', 'cmd', 'AUTH_SENT');
+            await this.flow('cmd', 'tools', 'STRIKE_GO');
+            
+            if(ammo > 0) {
+                defenses.push({ x: cx, y: cy, target: this });
+                ammo -= 10;
+                updateAmmo();
+            } else {
+                addLog(`CRITICAL: AMMO DEPLETED. WAITING FOR REFILL.`);
+            }
+        }
+
+        async flow(from, to, txt) {
+            return new Promise(res => {
+                const f = document.getElementById(modMap[from]), t = document.getElementById(modMap[to]);
+                f.classList.add('active');
+                const pkt = document.createElement('div');
+                pkt.className = 'data-pulse'; pkt.innerText = txt;
+                document.body.appendChild(pkt);
+                const r1 = f.getBoundingClientRect(), r2 = t.getBoundingClientRect();
+                pkt.animate([{left:r1.left+'px', top:r1.top+'px'}, {left:r2.left+'px', top:r2.top+'px'}], 450).onfinish = () => {
+                    pkt.remove(); f.classList.remove('active'); res();
+                };
+            });
+        }
+    }
+
+    function updateAmmo() {
+        document.getElementById('ammo-fill').style.width = ammo + '%';
+        if(ammo <= 0) {
+            setTimeout(() => { ammo = 100; updateAmmo(); addLog('REFILL COMPLETE.'); }, 3000);
+        }
+    }
+
+    function draw() {
+        mCtx.clearRect(0,0,width,height);
+        
+        // Radar Sweep
+        mCtx.fillStyle = 'rgba(0, 242, 255, 0.05)';
+        mCtx.beginPath(); mCtx.moveTo(cx, cy);
+        mCtx.arc(cx, cy, 1200, radarAngle, radarAngle + 0.2);
+        mCtx.fill(); radarAngle += 0.012;
+
+        // Threat rendering & cleanup
+        threats = threats.filter(t => {
+            const active = t.update();
+            if(!active) t.dom.remove();
+            mCtx.fillStyle = '#ff3c3c'; mCtx.shadowBlur = 10; mCtx.shadowColor = 'red';
+            mCtx.fillRect(t.x-2, t.y, 4, 25);
+            return active;
+        });
+
+        // Interceptors
+        defenses.forEach((d, i) => {
+            let dx = d.target.x - d.x, dy = d.target.y - d.y, dist = Math.sqrt(dx*dx + dy*dy);
+            d.x += (dx/dist) * 12; d.y += (dy/dist) * 12;
+
+            mCtx.strokeStyle = '#00f2ff'; mCtx.lineWidth = 2; mCtx.shadowBlur = 15;
+            mCtx.beginPath(); mCtx.moveTo(d.x, d.y); mCtx.lineTo(d.x - (dx/dist)*20, d.y - (dy/dist)*20); mCtx.stroke();
+
+            if(dist < 15) {
+                explode(d.target.x, d.target.y);
+                d.target.dom.remove();
+                threats = threats.filter(t => t !== d.target);
+                defenses.splice(i, 1);
+                kills++; addLog(`NEUTRALIZED: ${d.target.id}`);
+                document.getElementById('s-kills').innerText = kills;
+            }
+        });
+
+        // Particles
+        particles = particles.filter(p => {
+            p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+            mCtx.fillStyle = `rgba(255, 255, 100, ${p.life})`;
+            mCtx.fillRect(p.x, p.y, 2, 2);
+            return p.life > 0;
+        });
+
+        document.getElementById('s-active').innerText = threats.length;
+        document.getElementById('s-load').innerText = (Math.random()*3 + 1).toFixed(1) + "%";
+        requestAnimationFrame(draw);
+    }
+
+    function explode(x,y) {
+        for(let i=0; i<30; i++) particles.push({ x, y, vx:(Math.random()-0.5)*10, vy:(Math.random()-0.5)*10, life:1 });
+    }
+
+    setInterval(() => threats.push(new Threat()), 4000);
+    window.addEventListener('resize', init);
+    init(); draw();
+</script>
+</body>
+</html>
